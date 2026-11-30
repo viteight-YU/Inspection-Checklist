@@ -59,12 +59,12 @@
   </div>
 
   <div class="status-panel" id="gpsStatus">
-    📡 正在取得 GPS 衛星定位中...
+    📡 正在取得 GPS 衛星定位中（若在室內無訊號亦可直接打卡）...
   </div>
 
   <div class="btn-group">
-    <button id="btnIn" class="btn-in" onclick="submitPunch('上班')" disabled>上班打卡</button>
-    <button id="btnOut" class="btn-out" onclick="submitPunch('下班')" disabled>下班打卡</button>
+    <button id="btnIn" class="btn-in" onclick="submitPunch('上班')">上班打卡</button>
+    <button id="btnOut" class="btn-out" onclick="submitPunch('下班')">下班打卡</button>
   </div>
 
   <div id="msg"></div>
@@ -74,8 +74,9 @@
 <script>
   const GAS_API_URL = "https://script.google.com/macros/s/AKfycbzZGtfY0O9ALIl7NREup6GCzUXiFd10kjIloST0h2ZAsPv8IChamqH9tmn8tJxoBKYD/exec";
 
-  let currentLat = null;
-  let currentLng = null;
+  let currentLat = 0;
+  let currentLng = 0;
+  let gpsStatusText = "未取得定位";
   let deviceId = "";
 
   if (/Line/i.test(navigator.userAgent)) {
@@ -112,7 +113,8 @@
   function initGPS() {
     const statusEl = document.getElementById('gpsStatus');
     if (!navigator.geolocation) {
-      statusEl.innerHTML = "❌ 您的瀏覽器不支援 GPS 定位功能。";
+      statusEl.innerHTML = "⚠️ 瀏覽器不支援 GPS，仍可直接打卡（系統將標註未取得定位）。";
+      gpsStatusText = "瀏覽器不支援GPS";
       return;
     }
 
@@ -121,20 +123,18 @@
         currentLat = pos.coords.latitude;
         currentLng = pos.coords.longitude;
         const acc = Math.round(pos.coords.accuracy);
+        gpsStatusText = `已定位(誤差±${acc}m)`;
         statusEl.innerHTML = `✅ <strong>GPS 定位已就緒</strong><br>座標：${currentLat.toFixed(5)}, ${currentLng.toFixed(5)} (誤差 ±${acc}m)`;
-        document.getElementById('btnIn').disabled = false;
-        document.getElementById('btnOut').disabled = false;
       },
       (err) => {
         let errMsg = "無法取得位置";
-        if (err.code === 1) errMsg = "您拒絕了位置權限，請至手機設定開啟定位權限。";
-        if (err.code === 2) errMsg = "GPS 訊號微弱，請移動至室外空曠處。";
-        if (err.code === 3) errMsg = "定位逾時，請重新整理網頁。";
-        statusEl.innerHTML = `❌ <strong>定位失敗：</strong>${errMsg}`;
-        document.getElementById('btnIn').disabled = true;
-        document.getElementById('btnOut').disabled = true;
+        if (err.code === 1) errMsg = "未開啟定位權限";
+        if (err.code === 2) errMsg = "室內 GPS 訊號微弱";
+        if (err.code === 3) errMsg = "定位逾時";
+        gpsStatusText = `定位異常(${errMsg})`;
+        statusEl.innerHTML = `⚠️ <strong>${errMsg}</strong>（不影響打卡，可直接點擊按鈕送出）`;
       },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
     );
   }
 
@@ -146,10 +146,6 @@
       alert("請先選擇員工姓名！");
       return;
     }
-    if (!currentLat || !currentLng) {
-      alert("尚未取得 GPS 座標，請稍候！");
-      return;
-    }
 
     const btnIn = document.getElementById('btnIn');
     const btnOut = document.getElementById('btnOut');
@@ -157,13 +153,14 @@
     btnOut.disabled = true;
     msgEl.className = "";
     msgEl.style.display = "block";
-    msgEl.innerText = "⏳ 正在驗證手機綁定與傳送位置資訊...";
+    msgEl.innerText = "⏳ 正在驗證手機綁定與傳送打卡資料...";
 
     const payload = {
       name: name,
       type: type,
       lat: currentLat,
       lng: currentLng,
+      gpsNote: gpsStatusText,
       deviceId: deviceId,
       deviceInfo: navigator.userAgent
     };
